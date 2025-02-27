@@ -1,59 +1,87 @@
-// background.js - Background script for the Email Reply Extension
+// Background script for Email Reply Extension - implemented as a service worker
 
-// Listen for installation or update
-chrome.runtime.onInstalled.addListener((details) => {
-    console.log('Email Reply Extension installed:', details.reason);
-    
-    // Set default settings if it's a first install
-    if (details.reason === 'install') {
-        chrome.storage.sync.set({
-            enabled: true,
-            templates: [
-                {
-                    name: 'Quick Reply',
-                    content: 'Thank you for your email. I\'ll respond in detail soon.'
-                },
-                {
-                    name: 'Meeting Request',
-                    content: 'I\'d be happy to meet. Please suggest a few times that work for you.'
-                }
-            ]
-        }, () => {
-            console.log('Default settings saved');
-        });
-    }
+// Service worker activation
+chrome.runtime.onInstalled.addListener(() => {
+  console.log('Email Reply Extension installed');
 });
 
-// Listen for messages from content script or popup
+// Listen for messages from content scripts or popup
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.action === 'getTemplates') {
-        chrome.storage.sync.get('templates', (data) => {
-            sendResponse({ templates: data.templates || [] });
-        });
-        return true; // Required for async response
-    }
+  // Handle message to generate reply
+  if (message.action === 'generateReply' && message.emailContent) {
+    console.log('Background script received generate reply request');
     
-    if (message.action === 'saveTemplate') {
-        chrome.storage.sync.get('templates', (data) => {
-            const templates = data.templates || [];
-            templates.push(message.template);
-            chrome.storage.sync.set({ templates }, () => {
-                sendResponse({ success: true });
-            });
+    // Get the API endpoint from storage or use default
+    chrome.storage.sync.get(['apiUrl'], (result) => {
+      const apiUrl = result.apiUrl || 'http://localhost:8080';
+      
+      // Call the API to generate a reply
+      fetch(`${apiUrl}/api/generate-reply`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          emailContent: message.emailContent,
+          tone: message.tone || 'professional'
+        })
+      })
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`HTTP error! Status: ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(data => {
+        // Send the generated reply back to the content script
+        sendResponse({ 
+          success: true, 
+          replyText: data.generatedReply
         });
-        return true; // Required for async response
-    }
+      })
+      .catch(error => {
+        console.error('Error generating reply:', error);
+        sendResponse({ 
+          success: false, 
+          error: error.message || 'Failed to generate reply'
+        });
+      });
+    });
+    
+    return true; // Required to use sendResponse asynchronously
+  }
+  
+  // Handle other message types as needed
+  return false;
 });
 
-// Optional: Context menu for quick access
-chrome.contextMenus.create({
-    id: 'email-reply-menu',
-    title: 'Email Reply Templates',
+// Handle commands (keyboard shortcuts)
+chrome.commands.onCommand.addListener((command) => {
+  if (command === 'generate-reply') {
+    // Send message to the active tab's content script
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs[0]) {
+        chrome.tabs.sendMessage(tabs[0].id, { action: 'generateReply' });
+      }
+    });
+  }
+});
+
+// Context menu integration for right-click options
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({
+    id: 'generate-email-reply',
+    title: 'Generate Email Reply',
     contexts: ['editable']
+  });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId === 'email-reply-menu') {
-        chrome.tabs.sendMessage(tab.id, { action: 'showTemplates' });
-    }
+  if (info.menuItemId === 'generate-email-reply') {
+    chrome.tabs.sendMessage(tab.id, { action: 'generateReply' });
+  }
 });
+
+// No self.clients.claim() or registration calls needed,
+// Chrome handles service worker registration automatically
+// based on the manifest.json configuration

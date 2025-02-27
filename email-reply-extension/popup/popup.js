@@ -19,6 +19,47 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 1500);
       });
     });
+
+    const generateReplyButton = document.getElementById('generate-reply');
+    const settingsButton = document.getElementById('settings');
+    const statusDiv = document.getElementById('status');
+  
+    // Handle generate reply button click
+    generateReplyButton.addEventListener('click', function() {
+      chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+        if (tabs[0].url.includes('mail.google.com')) {
+          chrome.tabs.sendMessage(tabs[0].id, { action: 'generateReply' }, function(response) {
+            if (chrome.runtime.lastError) {
+              showStatus('Error: Could not connect to Gmail page', 'error');
+            } else if (response && response.success) {
+              showStatus('Reply generated successfully!', 'success');
+            } else {
+              showStatus('Failed to generate reply. Make sure you have an email open.', 'error');
+            }
+          });
+        } else {
+          showStatus('Please navigate to Gmail to use this extension', 'error');
+        }
+      });
+    });
+  
+    // Handle settings button click
+    settingsButton.addEventListener('click', function() {
+      // For future implementation: Open settings page or configuration
+      chrome.runtime.openOptionsPage ? chrome.runtime.openOptionsPage() :
+        window.open(chrome.runtime.getURL('options.html'));
+    });
+  
+    // Display status messages
+    function showStatus(message, type) {
+      statusDiv.textContent = message;
+      statusDiv.className = 'status ' + type;
+      statusDiv.style.display = 'block';
+      
+      setTimeout(() => {
+        statusDiv.style.display = 'none';
+      }, 3000);
+    }
   });
   
   // background/background.js
@@ -665,3 +706,244 @@ document.addEventListener('DOMContentLoaded', () => {
           return ResponseEntity.ok(response);
       }
   }*/
+
+// Popup script for Email Reply Extension
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Get DOM elements
+  const generateReplyBtn = document.getElementById('generateReplyBtn');
+  const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+  const testConnectionBtn = document.getElementById('testConnectionBtn');
+  const apiUrlInput = document.getElementById('apiUrlInput');
+  const connectionStatus = document.getElementById('connectionStatus');
+  const statusMessage = document.getElementById('statusMessage');
+  const toneOptions = document.querySelectorAll('input[name="tone"]');
+  const retryAttemptsInput = document.getElementById('retryAttemptsInput');
+  
+  // Load saved settings
+  loadSettings();
+  
+  // Add event listeners
+  generateReplyBtn.addEventListener('click', triggerReplyGeneration);
+  saveSettingsBtn.addEventListener('click', saveSettings);
+  testConnectionBtn.addEventListener('click', testApiConnection);
+  
+  /**
+   * Triggers reply generation in the active tab
+   */
+  function triggerReplyGeneration() {
+    // First check if we are on a valid Gmail tab
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs[0]) {
+        // Check if the current URL is Gmail
+        const isGmail = tabs[0].url.includes('mail.google.com');
+        
+        if (!isGmail) {
+          showStatus('Please navigate to Gmail to use this extension', 'error');
+          return;
+        }
+        
+        // Send message to content script to generate reply
+        chrome.tabs.sendMessage(
+          tabs[0].id,
+          { action: 'generateReply' },
+          (response) => {
+            if (chrome.runtime.lastError) {
+              showStatus('Error: Could not connect to Gmail page. Try reloading the page.', 'error');
+              return;
+            }
+            
+            if (response && response.success) {
+              showStatus('Reply generation initiated!', 'success');
+              // Close popup
+              setTimeout(() => window.close(), 1500);
+            } else {
+              showStatus('Error: ' + (response?.error || 'Could not generate reply'), 'error');
+            }
+          }
+        );
+      }
+    });
+  }
+  
+  /**
+   * Tests the API connection
+   */
+  function testApiConnection() {
+    const apiUrl = apiUrlInput.value.trim();
+    
+    if (!apiUrl) {
+      connectionStatus.textContent = 'Please enter an API URL';
+      connectionStatus.className = 'connection-status error';
+      return;
+    }
+    
+    // Format the URL if needed
+    let formattedUrl = apiUrl;
+    if (!formattedUrl.startsWith('http://') && !formattedUrl.startsWith('https://')) {
+      formattedUrl = 'http://' + formattedUrl;
+    }
+    
+    // Show testing indicator
+    connectionStatus.innerHTML = '<span class="testing-indicator">Testing connection...</span>';
+    connectionStatus.className = 'connection-status testing';
+    
+    // Disable the test button while testing
+    testConnectionBtn.disabled = true;
+    
+    // Send test request to content script (which will make the actual request)
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs[0]) {
+        chrome.tabs.sendMessage(
+          tabs[0].id,
+          { action: 'testApiConnection', apiUrl: formattedUrl },
+          (response) => {
+            // Re-enable the test button
+            testConnectionBtn.disabled = false;
+            
+            if (chrome.runtime.lastError) {
+              // If we can't communicate with the content script, try direct fetch
+              testDirectConnection(formattedUrl);
+              return;
+            }
+            
+            if (response && response.success) {
+              connectionStatus.textContent = 'Connection successful!';
+              connectionStatus.className = 'connection-status success';
+            } else {
+              connectionStatus.textContent = 'Connection failed: ' + (response?.error || 'Unknown error');
+              connectionStatus.className = 'connection-status error';
+            }
+          }
+        );
+      } else {
+        // If no active tab, try direct connection from background
+        testDirectConnection(formattedUrl);
+      }
+    });
+  }
+  
+  /**
+   * Tests connection directly from the popup/background context
+   * This is a fallback when we can't use the content script
+   */
+  function testDirectConnection(apiUrl) {
+    // Format the endpoint URL
+    const endpoint = `${apiUrl}/api/health`;
+    
+    // Set timeout to 5 seconds
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    
+    fetch(endpoint, { 
+      method: 'GET',
+      signal: controller.signal
+    })
+    .then(response => {
+      clearTimeout(timeoutId);
+      if (response.ok) {
+        connectionStatus.textContent = 'Connection successful!';
+        connectionStatus.className = 'connection-status success';
+      } else {
+        throw new Error(`Server responded with status: ${response.status}`);
+      }
+    })
+    .catch(error => {
+      clearTimeout(timeoutId);
+      connectionStatus.textContent = `Connection failed: ${error.message}`;
+      connectionStatus.className = 'connection-status error';
+    })
+    .finally(() => {
+      testConnectionBtn.disabled = false;
+    });
+  }
+  
+  /**
+   * Loads saved settings from storage
+   */
+  function loadSettings() {
+    chrome.storage.sync.get(['apiUrl', 'defaultTone', 'retryAttempts'], (result) => {
+      if (result.apiUrl) {
+        apiUrlInput.value = result.apiUrl;
+      } else {
+        apiUrlInput.value = 'http://localhost:8080';
+      }
+      
+      if (result.defaultTone) {
+        const toneElement = document.querySelector(`input[name="tone"][value="${result.defaultTone}"]`);
+        if (toneElement) {
+          toneElement.checked = true;
+        }
+      }
+      
+      if (result.retryAttempts !== undefined) {
+        retryAttemptsInput.value = result.retryAttempts;
+      } else {
+        retryAttemptsInput.value = 2; // Default to 2 retries
+      }
+    });
+  }
+  
+  /**
+   * Saves settings to storage
+   */
+  function saveSettings() {
+    const apiUrl = apiUrlInput.value.trim();
+    const retryAttempts = parseInt(retryAttemptsInput.value, 10) || 0;
+    
+    // Get selected tone
+    let selectedTone = 'professional'; // Default
+    for (const toneOption of toneOptions) {
+      if (toneOption.checked) {
+        selectedTone = toneOption.value;
+        break;
+      }
+    }
+    
+    // Validate API URL
+    if (!apiUrl) {
+      showStatus('API URL cannot be empty', 'error');
+      return;
+    }
+    
+    // Validate retry attempts
+    if (retryAttempts < 0 || retryAttempts > 5) {
+      showStatus('Retry attempts must be between 0 and 5', 'error');
+      return;
+    }
+    
+    // Format the URL if needed
+    let formattedUrl = apiUrl;
+    if (!formattedUrl.startsWith('http://') && !formattedUrl.startsWith('https://')) {
+      formattedUrl = 'http://' + formattedUrl;
+    }
+    
+    // Save to storage
+    chrome.storage.sync.set(
+      { 
+        apiUrl: formattedUrl,
+        defaultTone: selectedTone,
+        retryAttempts: retryAttempts
+      },
+      () => {
+        showStatus('Settings saved!', 'success');
+      }
+    );
+  }
+  
+  /**
+   * Shows status message
+   * @param {string} message - The message to show
+   * @param {string} type - The type of message ('success' or 'error')
+   */
+  function showStatus(message, type = 'success') {
+    statusMessage.textContent = message;
+    statusMessage.className = type;
+    
+    // Clear the message after 3 seconds
+    setTimeout(() => {
+      statusMessage.textContent = '';
+      statusMessage.className = '';
+    }, 3000);
+  }
+});

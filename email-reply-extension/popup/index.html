@@ -1,22 +1,120 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI Email Reply Generator</title>
-  <link rel="stylesheet" href="popup.css">
+  <style>
+    body {
+      width: 320px;
+      padding: 16px;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    .header img {
+      width: 32px;
+      height: 32px;
+      margin-right: 10px;
+    }
+    h1 {
+      font-size: 18px;
+      margin: 0;
+      color: #1a73e8;
+    }
+    .buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    button {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 14px;
+      transition: background-color 0.2s;
+    }
+    #generate-reply {
+      background-color: #1a73e8;
+      color: white;
+    }
+    #generate-reply:hover {
+      background-color: #1765cc;
+    }
+    #settings {
+      background-color: #f1f3f4;
+      color: #202124;
+    }
+    #settings:hover {
+      background-color: #e8eaed;
+    }
+    .settings-section {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid #e8eaed;
+    }
+    .form-group {
+      margin-bottom: 12px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      margin-bottom: 6px;
+      color: #5f6368;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      box-sizing: border-box;
+      font-size: 14px;
+    }
+    .status {
+      padding: 10px;
+      margin-top: 12px;
+      border-radius: 4px;
+      font-size: 14px;
+      display: none;
+    }
+    .success {
+      background-color: #e6f4ea;
+      color: #137333;
+    }
+    .error {
+      background-color: #fce8e6;
+      color: #c5221f;
+    }
+  </style>
 </head>
 <body>
-  <div class="container">
+  <div class="header">
+    <img src="../icons/icon48.png" alt="Email Reply AI Logo">
     <h1>AI Email Reply Generator</h1>
-    <p>Open Gmail and use the "AI Reply" button in the compose window to generate AI-powered email replies.</p>
-    <div class="settings">
-      <h2>Settings</h2>
-      <div class="setting-item">
-        <label for="api-url">API URL:</label>
-        <input type="text" id="api-url" placeholder="http://localhost:8080">
-      </div>
-      <button id="save-settings">Save Settings</button>
-    </div>
   </div>
+  
+  <div class="buttons">
+    <button id="generate-reply">Generate AI Reply</button>
+    <button id="settings">Settings</button>
+  </div>
+  
+  <div id="status" class="status"></div>
+  
+  <div class="settings-section">
+    <div class="form-group">
+      <label for="api-url">API URL:</label>
+      <input type="text" id="api-url" placeholder="http://localhost:8080">
+    </div>
+    <button id="save-settings" style="background-color: #f1f3f4; width: 100%;">Save Settings</button>
+  </div>
+  
   <script src="popup.js"></script>
 </body>
 </html>
