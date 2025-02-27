@@ -63,35 +63,43 @@ function injectButton() {
             button.disabled = true;
 
             const emailContent = getEmailContent();
+            console.log('Sending email content:', emailContent); // Debug log
+
             const response = await fetch('http://localhost:8080/api/generate-reply', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
-                    'Origin': chrome.runtime.getURL(''),
                 },
-                mode: 'cors',
                 body: JSON.stringify({
                     content: emailContent,
                     tone: "professional"
                 })
             });
 
+            console.log('Response status:', response.status); // Debug log
+
             if (!response.ok) {
                 const errorText = await response.text();
+                console.error('API Error Response:', errorText); // Debug log
                 throw new Error(`API Request Failed: ${response.status} - ${errorText}`);
             }
 
-            // Parse response and extract reply text
-            const data = await response.json();
-            console.log('API Response:', data); // Debug log
-            
-            // Extract the reply text properly
-            const generatedReply = data.generatedReply || 
-                                 (typeof data === 'object' && data.reply) || 
-                                 (typeof data === 'string' ? data : null);
+            const responseText = await response.text();
+            console.log('Raw API Response:', responseText); // Debug log
 
-            if (!generatedReply) {
+            let data;
+            try {
+                data = JSON.parse(responseText);
+            } catch (e) {
+                console.error('JSON Parse Error:', e); // Debug log
+                throw new Error('Invalid JSON response from API');
+            }
+
+            console.log('Parsed API Response:', data); // Debug log
+
+            if (!data || !data.generatedReply) {
+                console.error('Unexpected response structure:', data); // Debug log
                 throw new Error('No reply text found in API response');
             }
 
@@ -99,27 +107,30 @@ function injectButton() {
                              document.querySelector('[role="textbox"]') ||
                              document.querySelector('[contenteditable="true"]');
 
-            if (composeBox) {
-                composeBox.focus();
-                // Insert text using more reliable method
-                if (document.execCommand) {
-                    document.execCommand('insertText', false, generatedReply);
-                } else {
-                    composeBox.textContent = generatedReply;
-                    // Trigger input event to ensure Gmail registers the change
-                    composeBox.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-                console.log("Reply inserted successfully");
-            } else {
-                throw new Error('Compose box was not found');
+            if (!composeBox) {
+                throw new Error('Compose box not found');
             }
+
+            console.log('Found compose box, inserting reply...'); // Debug log
+            
+            // Clear existing content
+            composeBox.innerHTML = '';
+            
+            // Insert new content
+            composeBox.focus();
+            document.execCommand('insertText', false, data.generatedReply);
+            
+            // Fallback if execCommand doesn't work
+            if (!composeBox.textContent) {
+                composeBox.innerHTML = data.generatedReply;
+                composeBox.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            console.log('Reply inserted successfully'); // Debug log
+
         } catch (error) {
             console.error('Error details:', error);
-            if (error.message.includes('CORS')) {
-                alert('CORS Error: Please ensure the API server is running and properly configured');
-            } else {
-                alert(`Failed to generate reply: ${error.message}`);
-            }
+            alert(`Failed to generate reply: ${error.message}`);
         } finally {
             button.innerHTML = 'AI Reply';
             button.disabled = false;

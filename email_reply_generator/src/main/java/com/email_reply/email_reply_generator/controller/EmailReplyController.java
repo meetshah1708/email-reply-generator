@@ -14,43 +14,80 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(
-    origins = "*",
-    allowedHeaders = "*",
-    methods = {RequestMethod.GET, RequestMethod.POST, RequestMethod.OPTIONS}
-)
+// Remove @CrossOrigin annotation since we now handle it in CorsConfig
 @Slf4j
 public class EmailReplyController {
 
     @Autowired
     private EmailReplyService emailReplyService;
 
+    // Simple health check for connectivity testing
     @GetMapping("/health")
     public ResponseEntity<Map<String, String>> healthCheck() {
+        log.info("Health check requested");
         Map<String, String> response = new HashMap<>();
         response.put("status", "up");
         response.put("timestamp", new java.util.Date().toString());
         return ResponseEntity.ok(response);
     }
+    
+    // Handle OPTIONS preflight requests explicitly
+    @RequestMapping(value = "/generate-reply", method = RequestMethod.OPTIONS)
+    public ResponseEntity<?> handleOptions() {
+        return ResponseEntity.ok().build();
+    }
 
     @PostMapping("/generate-reply")
-    public ResponseEntity<EmailReplyResponse> generateReply(@RequestBody EmailReplyRequest request) {
-        log.info("Received request to generate reply with tone: {}", request.getTone());
+    public ResponseEntity<Map<String, String>> generateReply(@RequestBody Map<String, String> request) {
+        log.info("Received request: {}", request);
+        
+        String emailContent = request.get("content");
+        if (emailContent == null) {
+            // Try alternative keys for backward compatibility
+            emailContent = request.get("emailContent");
+            if (emailContent == null) {
+                emailContent = request.get("email");
+            }
+        }
+        
+        String tone = request.get("tone");
+        if (tone == null) {
+            tone = "professional"; // Default tone
+        }
+        
+        log.info("Processing email content length: {}, tone: {}", 
+                emailContent != null ? emailContent.length() : 0, 
+                tone);
+
         try {
-            // Create a basic email context from the request
+            if (emailContent == null || emailContent.trim().isEmpty()) {
+                throw new IllegalArgumentException("Email content is required");
+            }
+
+            // Create a basic email context
             EmailReplyService.EmailContext context = EmailReplyService.EmailContext.createBasic(
-                    "Email Subject", // Subject would ideally be parsed from the content
-                    request.getContent(),
-                    "Unknown Sender" // Sender would ideally be parsed from the content
+                    "Email Subject",
+                    emailContent,
+                    "Unknown Sender"
             );
 
-            String generatedReply = emailReplyService.generateEmailReply(context, request.getTone());
+            String generatedReply = emailReplyService.generateEmailReply(context, tone);
+            log.info("Generated reply length: {}", generatedReply.length());
 
-            return ResponseEntity.ok(new EmailReplyResponse(generatedReply));
+            Map<String, String> response = new HashMap<>();
+            // Include both keys for compatibility
+            response.put("generatedReply", generatedReply);
+            response.put("reply", generatedReply); // Add this for frontend compatibility
+            response.put("status", "success");
+            
+            return ResponseEntity.ok(response);
         } catch (Exception e) {
             log.error("Error generating reply", e);
+            Map<String, String> errorResponse = new HashMap<>();
+            errorResponse.put("error", e.getMessage());
+            errorResponse.put("status", "error");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                               .body(new EmailReplyResponse("Error generating reply: " + e.getMessage()));
+                               .body(errorResponse);
         }
     }
 }

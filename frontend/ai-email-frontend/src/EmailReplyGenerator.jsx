@@ -41,9 +41,21 @@ const EmailReplyGenerator = () => {
     
     try {
       const response = await axios.post('http://localhost:8080/api/generate-reply', { content, tone });
-      setReply(response.data.reply);
-      setError('');
-      setConnectionStatus('connected');
+      
+      // Debug the response
+      console.log('API Response:', response.data);
+      
+      // Handle different response structures
+      const generatedReply = response.data.generatedReply || response.data.reply || '';
+      
+      if (generatedReply) {
+        setReply(generatedReply);
+        setError('');
+        setConnectionStatus('connected');
+      } else {
+        setError('No reply content returned from API');
+        console.error('Unexpected API response structure:', response.data);
+      }
     } catch (error) {
       console.error("Error generating reply", error);
       if (error.code === 'ERR_NETWORK') {
@@ -67,10 +79,10 @@ const EmailReplyGenerator = () => {
       <div className="modern-card">
         <div className="modern-header">
           <h2>AI Email Reply Generator</h2>
-          {/* <div className={`connection-status ${connectionStatus}`}>
+          <div className={`connection-status ${connectionStatus}`}>
             Backend: {connectionStatus === 'connected' ? 'Connected' : 
                       connectionStatus === 'disconnected' ? 'Disconnected' : 'Checking...'}
-          </div> */}
+          </div>
         </div>
         <div className="modern-form">
           <textarea 
